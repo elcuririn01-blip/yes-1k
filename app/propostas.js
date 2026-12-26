@@ -11,10 +11,17 @@ const dropdown=(label,key,values,sel)=>`<label>${label}<select name="${key}">${o
 const key='clima-oficina-3', statuses=['Em aberto','Enviado','Aprovado','Recusado'];
 const title=(heading,back='inicio')=>`<div class="pageTitle"><a class="square" aria-label="Voltar" href="#${back}">${ic('caret-left')}</a><h1>${heading}</h1></div>`;
 const head=(label,image)=>`<div class="sectionTitle"><h2>${label}</h2>${art(image)}</div>`;
-let data={shop:{name:'',phone:'',city:'',terms:'',guarantee:'',days:'7',logo:''},prices:templates.map(t=>t.slice(3,5)),extras:extraRows.map(r=>r[1]),quotes:[],seq:1};
+let data={shop:{name:'',phone:'',city:'',terms:'',guarantee:'',days:'7',logo:''},pricingVersion:2,prices:templates.map(()=>[null,null]),extras:extraRows.map(()=>null),quotes:[],seq:1};
 let logoPending=false,work=null, speech=null, timer, notice='', mobileFile=null;
 let lastSaved=null,blocked=false;
-try{lastSaved=localStorage.getItem(key);if(lastSaved){const stored=JSON.parse(lastSaved);if(!Array.isArray(stored?.quotes)||!stored.shop)throw Error();data={...data,...stored,shop:{...data.shop,...stored.shop}};data.seq=data.quotes.reduce((n,q)=>Math.max(n,q.id+1),data.seq)}}catch{blocked=true}
+function migratePrices(db){
+ if(db.pricingVersion===2)return db;
+ // Os antigos valores padrão não eram preços confirmados.
+ db.prices=db.prices.map((pair,i)=>pair.map((v,j)=>v===templates[i][3+j]?null:v));
+ db.extras=db.extras.map((v,i)=>v===extraRows[i][1]?null:v);
+ db.pricingVersion=2;return db;
+}
+try{lastSaved=localStorage.getItem(key);if(lastSaved){const stored=migratePrices(JSON.parse(lastSaved));if(!Array.isArray(stored?.quotes)||!stored.shop)throw Error();data={...data,...stored,shop:{...data.shop,...stored.shop}};data.seq=data.quotes.reduce((n,q)=>Math.max(n,q.id+1),data.seq)}}catch{blocked=true}
 function saveDb(){try{if(blocked||localStorage.getItem(key)!==lastSaved){toast('Dados indisponíveis ou alterados em outra janela. Reabra a empresa antes de salvar.');return false}const raw=JSON.stringify(data);localStorage.setItem(key,raw);lastSaved=raw;return true}catch{toast('Não foi possível salvar neste navegador. Confira o espaço disponível.');return false}}
 function toast(msg){$('#toast').textContent=msg;$('#toast').classList.add('active');clearTimeout(timer);timer=setTimeout(()=>$('#toast').classList.remove('active'),4500)}
 const go=hash=>{if(location.hash==='#'+hash)render();else location.hash=hash};
@@ -31,9 +38,9 @@ function dashboard(){
  return `<div class="dash"><section class="workshop">
  <div class="welcome"><div><span class="date">${new Date().toLocaleDateString('pt-BR',{weekday:'long',day:'numeric',month:'long'})}</span>
  <h1>${esc(data.shop.name||'Minha empresa')}</h1></div><a class="square" aria-label="Retornos agendados" href="#retornos">${ic('bell')}${due.length?`<b>${due.length}</b>`:''}</a></div>
- <div class="hero"><div><h2>Orçamento por áudio</h2><p>Fale o serviço e as medidas para montar a proposta.</p>
+ <div class="hero"><div><h2>Orçamento por áudio</h2><p>Diga o serviço, as medidas e quanto custa cada item.</p>
  <a href="#audio" class="primary">${ic('microphone')} Falar o serviço</a></div>${art('audio')}</div>
- <a class="manual" href="#novo">${ic('note-pencil')} Montar na mão</a>
+ <a class="manual" href="#novo">${ic('note-pencil')} Digitar serviço e preços</a>
  <div id="drafts"></div><button class="installBox" type="button" data-action="install"><img src="./icone-180.png" width="42" height="42" alt=""><span>Adicionar à tela inicial<small>Consulte seus orçamentos mesmo sem internet</small></span>${ic('download-simple')}</button>
  <div class="stats"><div><small>Orçado no mês</small><b>${fmt(list.reduce((s,o)=>s+totals(o).total,0))}</b></div><div><small>Aprovados</small><b>${list.filter(o=>o.status===2).length} de ${list.length}</b></div></div>
  <h2>Ferramentas</h2>
@@ -63,14 +70,15 @@ function profile(){const s=data.shop;mobileFile=s.logo;
  ${textarea('Condições de pagamento e observações','terms',s.terms)}
  <button class="primary">Salvar dados</button></form><section class="panel backups"><h2>Cópia de segurança</h2><p class="hint">Os dados ficam neste dispositivo. Exporte seus orçamentos, clientes, preços e perfil. Guarde o arquivo em local seguro e importe no app instalado.</p><button class="secondary" data-action="export">Exportar dados</button><label class="secondary">Importar cópia<input hidden type="file" accept=".json,application/json" id="restore"></label></section>`}
 function catalog(){
- return `${title('Serviços e preços')}<form id="catalog"><div class="panel">${head('Tabela da empresa','ferramentas')}<p class="hint">Os preços iniciais são exemplos. Ajuste os custos para cada quantidade de referência. As mudanças valem para novos orçamentos.</p>
- ${templates.map(([name,unit,q],i)=>`<details class="service"><summary>${name}<small>${String(q).replace('.',',')} ${unit}</small></summary><div class="two">${input('Material (R$)','m'+i,data.prices[i][0],'money')}${input('Mão de obra (R$)','l'+i,data.prices[i][1],'money')}</div></details>`).join('')}</div>
- <div class="panel">${head('Complementos da instalação','portao')}${extraRows.map((r,i)=>input(r[0]+' (R$)','x'+i,data.extras[i],'money')).join('')}</div>
+ return `${title('Serviços e preços')}<form id="catalog"><div class="panel">${head('Tabela da empresa','ferramentas')}<p class="hint">Cadastre os custos que você costuma usar. Deixe em branco para preencher no orçamento. Use 0 quando não houver custo. O preço falado substitui a tabela só naquele pedido.</p>
+ ${templates.map(([name,unit,q],i)=>`<details class="service"><summary>${name}<small>${String(q).replace('.',',')} ${unit}</small></summary><div class="two">${input(i<7?'Dreno, cabo e fixadores (R$)':'Material (R$)','m'+i,data.prices[i][0]??'','money')}${input('Mão de obra (R$)','l'+i,data.prices[i][1]??'','money')}</div></details>`).join('')}</div>
+ <div class="panel">${head('Complementos da instalação','portao')}${extraRows.map((r,i)=>input(r[0]+' (R$)','x'+i,data.extras[i]??'','money')).join('')}</div>
  <button class="primary wide">Salvar preços</button></form>`;
 }
-function voice(){return `${title('Orçamento por áudio')}<div class="panel voice"><div class="sound">${art('audio')}</div><h2>Fale o serviço</h2><p class="hint">Diga o nome do cliente, o serviço e as medidas. Se quiser, informe a capacidade em BTUs e a margem de lucro.</p>
+const exampleBrief='Para Márcia, split de 12 mil BTUs, kit 90 reais, 3 metros de cobre a 80 reais o metro, suporte 100 reais e mão de obra 420 reais.';
+function voice(){return `${title('Orçamento por áudio')}<div class="panel voice"><div class="sound">${art('audio')}</div><h2>Fale o serviço</h2><p class="hint">Fale ou digite o serviço e os custos. Diga “por metro” ou “por aparelho” para multiplicar o preço pela quantidade.</p><p class="notice">“${exampleBrief}”</p><p class="hint">Também pode dizer “material 430 reais e mão de obra 420 reais”. O que faltar você completa na próxima tela.</p>
  ${btn('Iniciar gravação','mic','microphone','primary')}<p id="micInfo" role="status" class="hint">A transcrição usa o reconhecimento de voz do navegador. Você também pode digitar abaixo.</p>
- ${textarea('Descrição do pedido','brief','', 'placeholder="Para Dona Márcia, split de 12 mil BTUs com 3 metros de cobre e suporte."')}
+ ${textarea('Descrição do pedido','brief','', 'placeholder="Ex.: para Ana, limpeza, material 30 reais e mão de obra 150 reais."')}
  ${btn('Usar exemplo do quiz','fillExample','note-pencil','text')}${btn('Montar orçamento','parse','calculator','primary')}</div>`}
 function stopSpeech(){if(speech){let r=speech;speech=null;r.onend=r.onresult=r.onerror=null;try{r.abort()}catch{}}}
 function dictate(){
@@ -87,29 +95,48 @@ function dictate(){
  try{r.start();button.innerHTML=ic('stop-circle')+' Parar gravação';info.textContent='Ouvindo…'}catch{stopSpeech();info.textContent=fail}
 }
 const row=(kind,label,price,qty=1)=>({kind,label,qty:String(qty),price:String(price)});
-function packageRows(o,extras={}){
- const i=o.service, t=templates[i],p=data.prices[i],scale=amount(o.qty)/t[2],rs=[];
- const add=(type,l,v,source=l)=>rs.push({...row(type,l,round(v)),source});
- if(p[0]||i===15)add('mat',i<7?'Dreno, cabo e fixadores':'Materiais • '+t[0],p[0]*scale);
- if(i<7){const m=amount(o.meters);if(m>0)add('mat','Linha isolada • '+round(m*scale)+' m',data.extras[0]*m*scale,'linha');if(o.support)add('mat',extraRows[1][0],data.extras[1]*scale)}
- 
- add('mo',t[0],p[1]*scale);
- for(const [type,label] of [['mat','Material'],['mo','Mão de obra']])if(Number.isFinite(extras[type])){for(let j=rs.length-1;j>=0;j--)if(rs[j].kind===type)rs.splice(j,1);add(type,label,extras[type])}
- if(o.travel)add('mo','Deslocamento',data.extras[2]);if(o.helper)add('mo','Ajudante',data.extras[3]);
+function packageRows(o){
+ const i=o.service,t=templates[i],p=data.prices[i],n=amount(o.qty)/t[2],rs=[],c=o.costs||{};
+ function add(kind,label,source,said,stored,qty=1){
+  const value=said?.value??stored;
+  rs.push({...row(kind,label,value??'',said&&!said.unit?1:qty),source,origin:said?'Pedido':value==null?'Preencher':'Tabela'});
+ }
+ const totalMat=c.mat??(o.mat!=null?{value:o.mat}:null);
+ if(totalMat||o.simple)add('mat','Material','Material',totalMat,null,n);
+ else if(i===12&&c.copper)add('mat','Linha isolada','linha',c.copper,null,n);
+ else{
+  if(i<7||templates[i][3]!==0||p[0]>0||i===15||c.kit)
+   add('mat',i<7?'Dreno, cabo e fixadores':'Materiais • '+t[0],'base',c.kit,p[0],n);
+  if(i<7){
+   const m=amount(o.meters);
+   if(m>0)add('mat','Linha isolada • '+round(m*n)+' m','linha',c.copper,data.extras[0],round(m*n));
+   if(o.support)add('mat',extraRows[1][0],extraRows[1][0],c.support,data.extras[1],n);
+  }
+ }
+ add('mo',t[0],t[0],c.mo??(o.mo!=null?{value:o.mo}:null),p[1],n);
+ if(o.travel)add('mo','Deslocamento','Deslocamento',c.travel,data.extras[2]);
+ if(o.helper)add('mo','Ajudante','Ajudante',c.helper,data.extras[3]);
  return rs;
 }
 function fresh(p={}){
  const id=p.id??0,t=templates[id];
  const q=p.qty??t[2];
  const o={id:0,client:p.client||'',phone:p.phone||'',address:p.address||'',name:'',date:today(),reminder:'',status:0,service:id,qty:String(q),margin:String(p.margin??0),notes:p.notes||'',width:'',height:'',meters:String(p.meters??3),support:!!p.support,travel:!!p.travel,helper:!!p.helper};
- Object.assign(o,{mat:p.mat,mo:p.mo});o.rows=packageRows(o,p);return o;
+ Object.assign(o,{mat:p.mat,mo:p.mo,costs:p.costs||{}});o.rows=packageRows(o,p);return o;
 }
 function measure(o){return o.width&&o.height&&templates[o.service][1]==='m²'?`${String(o.width).replace('.',',')} × ${String(o.height).replace('.',',')} m`:`${String(o.qty).replace('.',',')} ${templates[o.service][1]}`}
-function itemEditor(r,i){return `<div class="item" data-i="${i}"><div class="rowTop"><input aria-label="Descrição do item ${i+1}" data-prop="label" value="${esc(r.label)}" maxlength="120" required>${btn('','del:'+i,'trash','square remove').replace('type="button"','type="button" aria-label="Excluir item '+(i+1)+'"')}</div>
+function priceOrigin(r){
+ if(String(r.price??'').trim()==='')return 'Informe o preço';
+ if(r.edits?.price!=null)return 'Digitado';
+ return r.origin==='Tabela'?'Da sua tabela':r.origin==='Pedido'?'Do pedido':'Digitado';
+}
+function itemEditor(r,i){return `<div class="item" data-i="${i}"><small class="priceOrigin">${priceOrigin(r)}</small><div class="rowTop"><input aria-label="Descrição do item ${i+1}" data-prop="label" value="${esc(r.label)}" maxlength="120" required>${btn('','del:'+i,'trash','square remove').replace('type="button"','type="button" aria-label="Excluir item '+(i+1)+'"')}</div>
  <div class="priceFields"><label>Grupo<select data-prop="kind">${['Material','Mão de obra','Imprevisto'].map((t,j)=>`<option value="${['mat','mo','extra'][j]}" ${r.kind===['mat','mo','extra'][j]?'selected':''}>${t}</option>`).join('')}</select></label>
  <label>Qtd.<input inputmode="decimal" data-prop="qty" maxlength="9" value="${esc(String(r.qty).replace(/^(\d+)\.(\d{1,2})$/,'$1,$2'))}" required></label>
- <label>Unitário (R$)<input inputmode="decimal" data-prop="price" maxlength="12" value="${esc(String(r.price).replace(/^(\d+)\.(\d{1,2})$/,'$1,$2'))}" required></label></div></div>`}
+ <label>Unitário (R$)<input inputmode="decimal" placeholder="Informe" data-prop="price" maxlength="12" value="${esc(String(r.price).replace(/^(\d+)\.(\d{1,2})$/,'$1,$2'))}" required></label></div></div>`}
 function totalPanel(o){
+ const count=missingPrices(o);
+ if(count)return '<p class="notice" role="status">'+(count===1?'Falta 1 preço.':'Faltam '+count+' preços.')+' Preencha os campos em branco ou use 0 para itens sem custo.</p>';
  const t=totals(o);if(!t)return '<p role="alert">Confira os valores e use uma margem entre 0 e 99,99%.</p>';
  return `<dl><div><dt>Material</dt><dd>${fmt(t.mat)}</dd></div><div><dt>Mão de obra</dt><dd>${fmt(t.mo)}</dd></div>${t.extra?`<div><dt>Imprevistos</dt><dd>${fmt(t.extra)}</dd></div>`:''}<div class="total"><dt>Total</dt><dd>${fmt(t.total)}</dd></div></dl>`;
 }
@@ -124,8 +151,9 @@ function editor(o){
  ${o.service===15?input('Descrição do serviço','name',o.name,'text','required'):''}
 
  ${input('Quantidade ('+unit+')','qty',o.qty,'money','required')}
- ${o.service<7?input('Linha por aparelho (m)','meters',o.meters,'money','required'):''}<div class="checks">${[...(o.service<7?[['support','Suporte']]:[]),['travel','Deslocamento'],['helper','Ajudante']].map(([k,l])=>`<label><input name="${k}" type="checkbox" ${o[k]?'checked':''}>${l}</label>`).join('')}</div>
- <p class="hint">Confira a capacidade e os custos de referência. Confira cada valor antes de enviar.</p></section>
+ ${o.service<7&&o.mat==null?'<label class="checks"><input type="checkbox" name="simple" '+(o.simple?'checked':'')+'> Informar material em um único valor</label>':''}
+ ${o.service<7&&!o.simple&&o.mat==null?input('Linha por aparelho (m)','meters',o.meters,'money','required'):''}<div class="checks">${[...(o.service<7&&!o.simple&&o.mat==null?[['support','Suporte']]:[]),['travel','Deslocamento'],['helper','Ajudante']].map(([k,l])=>`<label><input name="${k}" type="checkbox" ${o[k]?'checked':''}>${l}</label>`).join('')}</div>
+ <p class="hint">Os custos são por unidade, salvo quando você dita um valor total. Confira os itens antes de salvar.</p></section>
  <section class="panel">${head('Itens do orçamento','ferramentas')}<div id="items">${o.rows.map(itemEditor).join('')}</div>
  <div class="flex">${btn('Adicionar item','add','plus','secondary')}${btn('Imprevisto','unexpected','warning','secondary')}</div></section></div>
  <aside class="stack"><section class="panel">${head('Valores','calculo')}${input('Margem sobre a venda (%)','margin',o.margin,'money','required')}<p class="hint">A margem é distribuída entre os itens e não aparece para o cliente.</p><div id="calculation" aria-live="polite">${totalPanel(o)}</div><p id="profit" class="hint"></p></section>
@@ -201,7 +229,7 @@ function show(heading,content){dialog.innerHTML=`<div class="sectionTitle"><h2>$
 function refresh(){
  if(!work||!$('#items'))return;
  $('#calculation').innerHTML=totalPanel(work);const t=totals(work);
- $('#liveAmount').textContent=t?fmt(t.total):'Confira os itens';$('#profit').textContent=t?'Custo de '+fmt(t.cost)+' · Lucro de '+fmt(t.profit):'';
+ $('#liveAmount').textContent=t?fmt(t.total):missingPrices(work)?'Faltam preços':'Confira os itens';$('#profit').textContent=t?'Custo de '+fmt(t.cost)+' · Lucro de '+fmt(t.profit):'';
 }
 function rebuild(){const y=window.scrollY;view.innerHTML=editor(work);refresh();window.scrollTo(0,y);watchTotal()}
 function cloneData(value){return JSON.parse(JSON.stringify(value))}
@@ -228,8 +256,8 @@ function present(){
  if(route==='editar'&&!find(id))return dashboard();
  if(!(route==='montar'&&work)){const draft=getDraft(route==='editar'?+id:0);if(draft){work=draft;notice='Rascunho recuperado. Confira os dados antes de salvar.';return editor(work)}}
  if(route!=='montar'||!work){
- work=route==='editar'?cloneData(find(id)):fresh(route==='exemplo'?{client:'Márcia Oliveira',support:true}:{});
- notice=route==='exemplo'?'Exemplo do quiz. Confira os dados e ajuste os valores antes de salvar.':'Preços de referência. Confira os custos da sua empresa.'}
+ work=route==='editar'?cloneData(find(id)):fresh(route==='exemplo'?parseBrief(exampleBrief):{});
+ notice=route==='exemplo'?'Exemplo do quiz. Confira os dados e ajuste os valores antes de salvar.':'Digite os custos nos itens. Para reutilizar preços, cadastre-os em Serviços e preços.'}
  return editor(work);
  case 'ver':if(find(id))return receipt(find(id));break;
  }
@@ -253,16 +281,16 @@ document.addEventListener('click',e=>{
  switch(action){
  case 'close':dialog.close();break;
  case 'summary':$(el.classList.contains('review')?'#items':'#editor aside').scrollIntoView({block:'start'});break;case 'mic':dictate();break;
- case 'fillExample':stopSpeech();$('[name=brief]').value='Para Márcia, instalar split de doze mil BTUs com três metros de cobre e suporte.';break;
+ case 'fillExample':stopSpeech();$('[name=brief]').value=exampleBrief;break;
  case 'parse':{
  stopSpeech();const str=$('[name=brief]').value.trim();if(!str)return toast('Descreva o serviço ou use o exemplo.');
- if(!allowNewDraft())return;const p=parseBrief(str);notice='Confira as medidas, os itens e os preços de referência antes de salvar.';
- if(p.id<7&&(p.mat!=null||p.mo!=null))notice='Os totais ditados substituem os custos da tabela. Deslocamento e ajudante são cobrados à parte.';
+ if(!allowNewDraft())return;const p=parseBrief(str);notice='Confira os preços do pedido e da tabela. Preencha os valores que faltam.';
+ if(p.mat!=null)notice='O total de material já inclui cobre, kit e suporte. Esses itens não serão somados novamente. Deslocamento e ajudante são separados.';
  if(p.id==null||p.id===15){p.id=15;notice='Não reconheci o tipo de serviço. Escolha uma opção ou preencha os itens.'}
  work=fresh(p);work.brief=str;if(p.id===15)work.name=str.slice(0,100);go('montar');break}
- case 'add':addItem({...row('mat','',0),custom:true});break;
- case 'del':{const [removed]=work.rows.splice(+arg,1);if(removed.source){(work.removed??=[]).push(removed.source);const field=({'Suporte da condensadora':'support','Deslocamento':'travel','Ajudante':'helper'})[removed.source];if(field){work[field]=false;const control=$('[name='+field+']');if(control)control.checked=false}if(removed.source==='linha'||removed.source.startsWith('Linha isolada •')){work.meters='0';$('[name=meters]').value='0'}}}$('#items').innerHTML=work.rows.map(itemEditor).join('');refresh();break;
- case 'unexpected':show('Imprevisto',`<form id="extra">${art('perdas')}${dropdown('Tipo','kind',surprises.map(a=>a[0]),0)}${input('Descrição','description',surprises[0][0],'text','required')}${input('Valor (R$)','value',surprises[0][1],'money','required')}<button class="primary">Adicionar ao orçamento</button></form>`);break;
+ case 'add':addItem({...row('mat','',''),custom:true});break;
+ case 'del':{const [removed]=work.rows.splice(+arg,1);if(removed.source){(work.removed??=[]).push(removed.source);const field=({'Suporte da condensadora':'support','Deslocamento':'travel','Ajudante':'helper'})[removed.source];if(field){work[field]=false;const control=$('[name='+field+']');if(control)control.checked=false}if(work.service<7&&(removed.source==='linha'||removed.source.startsWith('Linha isolada •'))){work.meters='0';$('[name=meters]').value='0'}}}$('#items').innerHTML=work.rows.map(itemEditor).join('');refresh();break;
+ case 'unexpected':show('Imprevisto',`<form id="extra">${art('perdas')}${dropdown('Tipo','kind',surprises.map(a=>a[0]),0)}${input('Descrição','description',surprises[0][0],'text','required')}${input('Valor (R$)','value','','money','required')}<button class="primary">Adicionar ao orçamento</button></form>`);break;
  case 'repeat':{if(!allowNewDraft())return;const old=find(arg);work=fresh({client:old.client,phone:old.phone,address:old.address});notice='Confira os dados do cliente.';go('montar');break}
  case 'duplicate':if(!allowNewDraft())return;work=cloneData(o);work.id=0;work.status=0;work.reminder='';notice='Cópia da proposta '+number(o);go('montar');break;
  case 'removeLogo':mobileFile='';$('#logo').src='./simbolo.svg';$('#image').value='';break;
@@ -281,7 +309,7 @@ document.addEventListener('input',e=>{
  $('#noResults').hidden=count>0;return;
  }
  if(!el.closest('#editor'))return;
- if(el.dataset.prop){const r=work.rows[Number(el.closest('[data-i]').dataset.i)];r[el.dataset.prop]=el.value;(r.edits??={})[el.dataset.prop]=el.value}
+ if(el.dataset.prop){const r=work.rows[Number(el.closest('[data-i]').dataset.i)];r[el.dataset.prop]=el.value;(r.edits??={})[el.dataset.prop]=el.value;el.closest('[data-i]').querySelector('.priceOrigin').textContent=priceOrigin(r)}
  else if(el.name&&el.name!=='service')work[el.name]=el.type==='checkbox'?el.checked:el.value;
  refresh();
 });
@@ -295,19 +323,24 @@ document.addEventListener('change',async e=>{
  else{pic=new Image();pic.src=URL.createObjectURL(file);try{await pic.decode()}finally{URL.revokeObjectURL(pic.src)}}
  if(!el.isConnected)return;const canvas=document.createElement('canvas');canvas.width=canvas.height=240;const ctx=canvas.getContext('2d');const scale=240/Math.max(pic.width,pic.height),w=pic.width*scale,h=pic.height*scale;ctx.fillStyle='white';ctx.fillRect(0,0,240,240);ctx.drawImage(pic,(240-w)/2,(240-h)/2,w,h);pic.close?.();mobileFile=canvas.toDataURL('image/png');$('#logo').src=mobileFile}catch{toast('Escolha uma imagem PNG ou JPEG.')}finally{logoPending=false}return;
  }
- if(el.closest('#extra')&&k==='kind'){const [l,v]=surprises[+el.value];$('#extra [name=description]').value=l;$('#extra [name=value]').value=v;return}
+ if(el.closest('#extra')&&k==='kind'){const [l,v]=surprises[+el.value];$('#extra [name=description]').value=l;$('#extra [name=value]').value='';return}
  if(!$('#editor')&&current()&&['status','reminder'].includes(k)){const o=current(),prev=o[k];o[k]=k==='status'?Number(el.value):el.value;if(saveDb()){const y=window.scrollY;view.innerHTML=receipt(o);window.scrollTo(0,y);toast('Alteração salva.')}else{el.value=o[k]=prev}return}
  if(!el.closest('#editor'))return;
  if(k==='client'){const client=data.quotes.find(o=>o.client===el.value);if(client&&!work.phone){for(const f of ['phone','address'])if(!work[f]){$('[name='+f+']').value=work[f]=client[f]}}return}
- if(!['service','width','height','qty','meters','support','travel','helper'].includes(k))return;
- if(k==='service'){const n=fresh({id:Number(el.value)});Object.assign(work,{service:n.service,width:n.width,height:n.height,qty:n.qty,name:'',mat:null,mo:null,removed:[]})}
+ if(!['service','simple','width','height','qty','meters','support','travel','helper'].includes(k))return;
+ if(k==='service'){const n=fresh({id:Number(el.value)});Object.assign(work,{service:n.service,width:n.width,height:n.height,qty:n.qty,name:'',mat:null,mo:null,costs:{},removed:[],simple:false,modeRows:null})}
  if(k==='width'||k==='height'){if(!(amount(work.width)>0&&amount(work.height)>0))return;work.qty=String(round(amount(work.width)*amount(work.height)))}
  if(k==='qty'&&amount(work.qty)!==round(amount(work.width)*amount(work.height))){work.width='';work.height=''}
  if(!(amount(work.qty)>0))return;
  if(k==='support'||k==='travel'||k==='helper'||k==='meters'){const source={support:extraRows[1][0],travel:'Deslocamento',helper:'Ajudante',meters:'linha'}[k];work.removed=work.removed?.filter(key=>key!==source)}
+ if(k==='simple'){
+  work.modeRows??={};
+  work.modeRows[work.simple?'detail':'single']=work.rows.filter(r=>r.source&&r.kind==='mat');
+  work.removed=(work.removed||[]).filter(src=>!['Material','base','linha','Suporte da condensadora'].includes(src));
+ }
  const extras=work.rows.filter(r=>!r.source&&(r.kind==='extra'||r.custom));
- work.rows=packageRows(work,work).filter(r=>!work.removed?.includes(r.source)).map(r=>{const edits=k!=='service'&&work.rows.find(old=>old.source===r.source)?.edits;return edits?{...r,...edits,edits}:r}).concat(extras);
- if(k==='service'){rebuild();recordDraft()}
+ work.rows=packageRows(work,work).filter(r=>!work.removed?.includes(r.source)).map(r=>{const edits=k!=='service'&&(work.rows.find(old=>old.source===r.source)?.edits??(k==='simple'?work.modeRows[work.simple?'single':'detail']?.find(old=>old.source===r.source)?.edits:null));return edits?{...r,...edits,edits}:r}).concat(extras);
+ if(k==='service'||k==='simple'){rebuild();recordDraft()}
  else {$('#items').innerHTML=work.rows.map(itemEditor).join('');for(const field of ['qty','width','height']){const f=$('[name='+field+']');if(f)f.value=work[field].replace('.',',')}refresh()}
 });
 document.addEventListener('submit',e=>{
@@ -318,8 +351,9 @@ document.addEventListener('submit',e=>{
  const old=data.shop;data.shop={...d,logo:mobileFile};if(saveDb()){go('inicio');toast('Dados salvos.')}else data.shop=old;return
  }
  if(f.id==='catalog'){
- const prices=templates.map((_,i)=>[amount(d['m'+i]),amount(d['l'+i])]),extras=extraRows.map((_,i)=>amount(d['x'+i]));
- if([...prices.flat(),...extras].some(x=>!Number.isFinite(x)))return toast('Confira os preços. Use números positivos ou zero.');
+ const price=v=>v.trim()===''?null:amount(v);
+ const prices=templates.map((_,i)=>[price(d['m'+i]),price(d['l'+i])]),extras=extraRows.map((_,i)=>price(d['x'+i]));
+ if([...prices.flat(),...extras].some(x=>x!==null&&!Number.isFinite(x)))return toast('Confira os preços. Use números positivos ou zero.');
  const old=[data.prices,data.extras];data.prices=prices;data.extras=extras;if(saveDb()){go('inicio');toast('Tabela de preços salva.')}else [data.prices,data.extras]=old;return
  }
  if(f.id==='extra'){
@@ -329,10 +363,11 @@ document.addEventListener('submit',e=>{
  }
  if(f.id==='editor'){
  const t=totals(work);
+ if(missingPrices(work))return toast('Preencha os preços em branco.');
  if(work.service===15&&!work.name.trim())return toast('Descreva o serviço.');
  if(!work.client.trim()||!work.rows.length||!t||t.total<=0||work.rows.some(r=>!r.label.trim()||!(amount(r.qty)>0))||!(amount(work.qty)>0))return toast('Confira cliente, itens, quantidades, valores e margem.');
  if(templates[work.service][1]==='un'&&!Number.isInteger(amount(work.qty)))return toast('Use uma quantidade inteira de aparelhos ou serviços.');
- if(work.service<7&&!Number.isFinite(amount(work.meters)))return toast('Confira a metragem da linha.');
+ if(work.service<7&&!work.simple&&work.mat==null&&!Number.isFinite(amount(work.meters)))return toast('Confira a metragem da linha.');
  if(work.phone&&!/^\d{10,13}$/.test(toNumber(work.phone)))return toast('Informe o WhatsApp com DDD ou deixe o campo vazio.');
  if(work.id)work.status=0;saveQuote(work);
  }

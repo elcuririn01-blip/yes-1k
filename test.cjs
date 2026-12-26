@@ -2,6 +2,31 @@ process.chdir(__dirname)
 const fs=require('fs'),vm=require("vm"),read=f=>fs.readFileSync(f,'utf8'),assert=require('node:assert')
 let ctx={window:{OFERTA:{checkout:'',preco:'29,90',precoDe:'197'},jspdf:require('./app/vendor/pdf.js')},document:{querySelector:()=>null},location:{protocol:'file:'},console,File,assert,Event}
 vm.runInNewContext(read("app/servicos.js")+read("app/propostas.js").split("document.addEventListener")[0]+ `
+
+assert.equal(totals(fresh()),null)
+assert.equal(missingPrices(fresh()),3)
+assert.equal(totals(fresh(parseBrief(exampleBrief))).total,850)
+for(const [text,expected] of [
+ ['Para João, split de 12000 btus, material quatrocentos e trinta reais e mão de obra quatrocentos e vinte reais',850],
+ ['split 18 mil, R$ 1.200,50 de material e 450 de mão de obra, ajudante 100 reais',1750.5],
+ ['split 9000 btus, material 200, mão de obra 300, margem 20%',625],
+ ['limpeza de dois aparelhos, material 20 por aparelho, mão de obra 150 por aparelho',340],
+ ['instalação de split, kit 90, cobre 3 metros a 70 reais por metro, mão de obra 400 reais',700],
+ ['split, kit 90, 3 metros de cobre a 75 reais e cinquenta centavos por metro, mão de obra 400 reais',716.5],
+ ['split 12 mil, material 350 com suporte, mão de obra 300 e deslocamento 50',700],
+ ['limpeza sem material mão de obra 150 reais',150],
+ ['split kit 80 reais, 4 metros de cobre a 60 reais o metro, suporte 110, mão de obra 400, deslocamento 50, ajudante 120',1000]
+]){
+ const o=fresh(parseBrief(text))
+ assert.equal(totals(o)?.total,expected,text+' '+JSON.stringify(o.rows))
+}
+assert.equal(parseBrief('instalação de 12 mil BTUs').mo,null)
+const custom=fresh();custom.simple=true;custom.rows=packageRows(custom);assert.equal(custom.rows.length,2)
+custom.rows[0].price='200';custom.rows[1].price='400';assert.equal(totals(custom).total,600)
+data.prices=templates.map(t=>t.slice(3,5));data.extras=extraRows.map(r=>r[1])
+assert.equal(totals(fresh(parseBrief('split 12000, mão de obra 500'))).total,830)
+assert.equal(data.prices[0][1],420)
+console.log('Preços manuais, por áudio e da tabela OK')
 const field={value:'',dispatchEvent(){}},button={},info={};
 document.querySelector=x=>x==='#micInfo'?info:x==='[name=brief]'?field:button;
 window.SpeechRecognition=class{start(){assert.equal(this.lang,'pt-BR');this.onresult({results:[[{transcript:'Para Márcia, instalar split de doze mil BTUs com três metros de cobre e suporte.'}]]})} abort(){}};

@@ -47,7 +47,7 @@ async function installOffice(){
 }
 function checkBackup(d){
  const check=ok=>{if(!ok)throw Error('Cópia inválida')};
- const price=n=>Number.isFinite(n)&&n>=0&&n<=99999999;
+ const price=n=>n===null||Number.isFinite(n)&&n>=0&&n<=99999999;
  const date=v=>typeof v==='string'&&/^\d{4}-\d\d-\d\d$/.test(v)&&dateKey(new Date(v+'T12:00:00'))===v;
  check(d&&d.shop&&Array.isArray(d.quotes)&&Array.isArray(d.prices)&&Array.isArray(d.extras));
  check(d.prices.length===templates.length&&d.prices.every(p=>Array.isArray(p)&&p.length===2&&p.every(price)));
@@ -64,7 +64,7 @@ function checkBackup(d){
   check(totals(q)?.total>0&&amount(q.qty)>0);
  }
  d.seq=d.quotes.reduce((n,q)=>Math.max(n,q.id+1),Number.isSafeInteger(d.seq)&&d.seq>0?d.seq:1);
- return d;
+ return migratePrices(d);
 }
 document.addEventListener('change',async e=>{
  if(e.target.id!=='restore')return;

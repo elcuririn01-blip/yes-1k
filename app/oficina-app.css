@@ -258,3 +258,6 @@ header{padding-top:env(safe-area-inset-top)}
 .paper,.quoteRow,.welcome,.client,dt{overflow-wrap:anywhere}
 @media(max-width:760px){input,textarea,select{font-size:16px}}
 @media(display-mode:standalone){.installBox{display:none}}
+
+.priceOrigin{display:block;color:#006a80;font-weight:800;font-size:12px;margin-bottom:4px}
+.item input[data-prop=price]:placeholder-shown{border-color:#b97819;background:#fff9ed}
